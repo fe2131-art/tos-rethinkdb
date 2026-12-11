@@ -1,0 +1,188 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official RethinkDB image
+    # (library/rethinkdb on Docker
+    # Hub), version-pinned to the
+    # 2.4.3 tag for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not latest.
+    # The image is bundled
+    # unmodified. RethinkDB is
+    # Apache-2.0 licensed (upstream
+    # COPYRIGHT bundled verbatim as
+    # upstream-LICENSE.txt), and the
+    # RethinkDB name is a trademark
+    # of its owner (see the .lang,
+    # disclosed in all 26
+    # languages). It is a realtime
+    # NoSQL JSON document database
+    # in one container, with no
+    # external database.
+    image: rethinkdb:2.4.3
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The app data folder's data/
+    # subfolder is mounted at /data,
+    # the image's own data path: it
+    # holds rethinkdb_data/ (the
+    # database files),
+    # admin-password.txt (the
+    # generated first-start admin
+    # password, see below) and
+    # rethinkdb.conf (generated on
+    # each start, mode 600). An
+    # empty folder is safe: first
+    # start initializes everything
+    # (verified live). Privacy:
+    # your databases and the admin
+    # password file stay in the app
+    # data folder; anyone who can
+    # read that folder can read the
+    # whole database and the
+    # password, so protect and back
+    # it up. Deleting the app data
+    # folder deletes all databases
+    # (disclosed in all 26
+    # languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # Administration console only:
+    # http://<NAS>:18580/ (8080
+    # inside the container).
+    # IMPORTANT LIMIT: the client
+    # driver port 28015 and the
+    # cluster port 29015 are bound
+    # to loopback inside the
+    # container (see the entrypoint
+    # below) and are NOT published,
+    # so applications on other
+    # devices cannot connect as
+    # database clients in this
+    # package; databases and tables
+    # are managed and queried
+    # through the console and its
+    # Data Explorer. The console
+    # has NO sign-in or password at
+    # all (upstream design: the
+    # admin password below protects
+    # driver and cluster
+    # authentication, not the
+    # console; verified live), so
+    # anyone who can reach the port
+    # has full administration,
+    # including Data Explorer
+    # queries. The HTTP is
+    # unencrypted, so use it only
+    # on a trusted LAN and never
+    # expose it to the internet
+    # (see the .lang, disclosed in
+    # all 26 languages).
+    ports:
+      - "18580:8080"
+    # No secret is written in this
+    # file. Third-party API
+    # disclosure: this package
+    # makes no third-party API
+    # calls and sends no analytics
+    # or telemetry (upstream update
+    # checking has been removed);
+    # the only outbound connections
+    # are HTTP requests you
+    # explicitly run yourself with
+    # the ReQL r.http() command in
+    # the Data Explorer, to
+    # addresses you specify
+    # (disclosed in the .lang in
+    # all 26 languages).
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - HOME=/data
+    # user: "0:0" is DELIBERATE for
+    # the entrypoint wrapper only:
+    # the image has no service user
+    # and runs as root by default,
+    # and the wrapper must generate
+    # the admin password in the app
+    # data folder and hand /data to
+    # uid 1000 (a freshly created,
+    # root-owned app data folder
+    # would otherwise be unwritable
+    # for an unprivileged server);
+    # it then drops privileges with
+    # setpriv and RethinkDB itself
+    # runs as the unprivileged uid
+    # 1000. This root exemption is
+    # disclosed in the .lang in all
+    # 26 languages.
+    user: "0:0"
+    # No credential is packaged. On
+    # first start (no rethinkdb_data
+    # directory and no password
+    # file yet) the wrapper
+    # generates a random
+    # 40-character admin password
+    # and stores it in
+    # admin-password.txt in the app
+    # data folder (mode 600). It is
+    # passed to RethinkDB through a
+    # generated config file
+    # (rethinkdb.conf, mode 600,
+    # initial-password key), the
+    # upstream-recommended way that
+    # keeps the password out of the
+    # process list and the
+    # container log (verified live:
+    # driver authentication accepts
+    # the generated password and
+    # rejects a wrong one, and the
+    # password never appears in the
+    # log). initial-password is
+    # ignored on later startups, so
+    # changing the admin password
+    # in the Data Explorer (users
+    # system table) is not undone
+    # by a restart; delete
+    # admin-password.txt after
+    # changing it. The console
+    # itself stays unauthenticated
+    # either way (see above).
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data
+        if [ ! -d /data/rethinkdb_data ] && [ ! -f /data/admin-password.txt ]; then
+          umask 077
+          head -c 200 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 40 > /data/admin-password.txt
+          chmod 600 /data/admin-password.txt
+        fi
+        umask 077
+        if [ -f /data/admin-password.txt ]; then
+          printf 'initial-password=%s\n' "$(cat /data/admin-password.txt)" > /data/rethinkdb.conf
+        else
+          : > /data/rethinkdb.conf
+        fi
+        chmod 600 /data/rethinkdb.conf
+        chown -R 1000:1000 /data
+        exec setpriv --reuid=1000 --regid=1000 --clear-groups rethinkdb --bind-http all --bind-driver 127.0.0.1 --bind-cluster 127.0.0.1 --config-file /data/rethinkdb.conf
+    # Healthcheck: the console page
+    # must answer on loopback. curl
+    # ships in the image (verified
+    # live). Proxy variables are
+    # unset first so the probe
+    # always goes directly to
+    # loopback.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; curl -fs -o /dev/null --max-time 5 http://127.0.0.1:8080/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18580
+    protocol: http
