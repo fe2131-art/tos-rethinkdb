@@ -99,24 +99,15 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - HOME=/data
-    # user: "0:0" is DELIBERATE for
-    # the entrypoint wrapper only:
-    # the image has no service user
-    # and runs as root by default,
-    # and the wrapper must generate
-    # the admin password in the app
-    # data folder and hand /data to
-    # uid 1000 (a freshly created,
-    # root-owned app data folder
-    # would otherwise be unwritable
-    # for an unprivileged server);
-    # it then drops privileges with
-    # setpriv and RethinkDB itself
-    # runs as the unprivileged uid
-    # 1000. This root exemption is
-    # disclosed in the .lang in all
-    # 26 languages.
-    user: "0:0"
+    # Non-root (V1 rectification):
+    # the wrapper generates the
+    # admin password in the app
+    # data folder (which the
+    # installer gives to uid
+    # 1000) and RethinkDB itself
+    # runs as the unprivileged
+    # uid 1000, never as root.
+    user: "1000:1000"
     # No credential is packaged. On
     # first start (no rethinkdb_data
     # directory and no password
@@ -166,8 +157,7 @@ services:
           : > /data/rethinkdb.conf
         fi
         chmod 600 /data/rethinkdb.conf
-        chown -R 1000:1000 /data
-        exec setpriv --reuid=1000 --regid=1000 --clear-groups rethinkdb --bind-http all --bind-driver 127.0.0.1 --bind-cluster 127.0.0.1 --config-file /data/rethinkdb.conf
+        exec rethinkdb --bind-http all --bind-driver 127.0.0.1 --bind-cluster 127.0.0.1 --config-file /data/rethinkdb.conf
     # Healthcheck: the console page
     # must answer on loopback. curl
     # ships in the image (verified
